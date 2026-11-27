@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
-import { getAllItemsApi, deleteItemApi } from '../../services/api';
+import { getAllItemsApi, deleteItemApi, getReceivedFoundNotificationsApi } from '../../services/api';
 import StatusBadge from '../../components/common/StatusBadge';
 import Button from '../../components/common/Button';
 import ConfirmationDialog from '../../components/common/ConfirmationDialog';
@@ -19,6 +19,10 @@ export const MyLostItems = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [fetchError, setFetchError] = useState('');  
   const navigate = useNavigate();
+  // Store people who have reported finding the user's Lost Items
+  const [foundNotifications, setFoundNotifications] = useState([]);
+  const [isNotificationsLoading, setIsNotificationsLoading] = useState(true);
+  const [notificationsError, setNotificationsError] = useState('');
 
   const [deleteTargetId, setDeleteTargetId] = useState(null);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
@@ -40,6 +44,25 @@ export const MyLostItems = () => {
     fetchItems();
   }, []);
 
+  // Fetch found notifications separately from the user's Lost Items
+useEffect(() => {
+  const fetchFoundNotifications = async () => {
+    try {
+      const response = await getReceivedFoundNotificationsApi();
+
+      // Store the notifications returned by the backend
+      setFoundNotifications(response.notifications || []);
+    } catch (error) {
+      setNotificationsError(
+        error.message || 'Failed to load found notifications.'
+      );
+    } finally {
+      setIsNotificationsLoading(false);
+    }
+  };
+
+  fetchFoundNotifications();
+}, []);
 
   // Filter items created by the logged-in user
   const myLostItems = items.filter(
@@ -138,7 +161,27 @@ export const MyLostItems = () => {
       )
     }
   ];
-
+// Columns used to display people who reported finding Lost Items
+const foundNotificationColumns = [
+  {
+    header: 'Lost Item',
+    render: (row) => row.itemId?.title || 'Item unavailable'
+  },
+  {
+    header: 'Reported By',
+    render: (row) => row.claimantId?.name || 'User unavailable'
+  },
+  {
+    header: 'Date Reported',
+    accessor: 'createdAt',
+    render: (row) => formatDate(row.createdAt)
+  },
+  {
+    header: 'Status',
+    accessor: 'status',
+    render: (row) => <StatusBadge status={row.status} size="sm" />
+  }
+];
   return (
     <div className="dash-subpage">
       <div className="subpage-header">
@@ -154,7 +197,28 @@ export const MyLostItems = () => {
           </Button>
         </Link>
       </div>
+{/* Incoming reports from people who found the user's Lost Items */}
+<div className="found-notifications-section">
+  <h3 className="subpage-title">People Who Found Your Items</h3>
+  <p className="subpage-desc">
+    Users who have reported finding one of your Lost Items will appear here.
+  </p>
 
+  {isNotificationsLoading ? (
+    <p>Loading found notifications...</p>
+  ) : notificationsError ? (
+    <p>{notificationsError}</p>
+  ) : foundNotifications.length === 0 ? (
+    <p>No one has reported finding your Lost Items yet.</p>
+  ) : (
+    <DataTable
+      columns={foundNotificationColumns}
+      data={foundNotifications}
+      searchable={false}
+      emptyMessage="No found notifications available."
+    />
+  )}
+</div>
       {deleteError && <p>{deleteError}</p>}
       {isLoading ? (
         <p>Loading your lost items...</p>

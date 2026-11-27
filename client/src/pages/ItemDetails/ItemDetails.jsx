@@ -3,7 +3,8 @@ import { useParams, Link, useNavigate } from 'react-router-dom';
 import {
   getItemByIdApi,
   getMyClaimsApi,
-  createReportApi
+  createReportApi,
+  createFoundNotificationApi
 } from '../../services/api';
 import { useAuth } from '../../hooks/useAuth';
 import StatusBadge from '../../components/common/StatusBadge';
@@ -18,6 +19,8 @@ import {
   ArrowLeftIcon,
   AlertCircleIcon
 } from '../../components/common/Icons';
+import ConfirmationDialog from '../../components/common/ConfirmationDialog';
+
 import { formatDate, getCategoryLabel, getCategoryIcon } from '../../utils/formatters';
 import './ItemDetails.css';
 
@@ -36,8 +39,13 @@ export const ItemDetails = () => {
   const [reportError, setReportError] = useState('');
   const [isSubmittingReport, setIsSubmittingReport] = useState(false);
  
- 
-  // Store the item fetched from the backend
+  const [foundDialogOpen, setFoundDialogOpen] = useState(false);
+  const [isSubmittingFound, setIsSubmittingFound] = useState(false);
+  const [foundNotificationError, setFoundNotificationError] = useState('');
+  const [foundNotificationSuccess, setFoundNotificationSuccess] = useState(false);
+
+
+// Store the item fetched from the backend
   const [item, setItem] = useState(null);
 
   // Store the logged-in user's claims fetched from the backend
@@ -127,6 +135,25 @@ export const ItemDetails = () => {
       return;
     }
     navigate(`/claims/${item._id}`);
+  };
+
+  const handleFoundNotification = async () => {
+  try {
+    setIsSubmittingFound(true);
+    setFoundNotificationError('');
+
+    await createFoundNotificationApi(item._id);
+
+    setFoundDialogOpen(false);
+    setFoundNotificationSuccess(true);
+
+  } catch (error) {
+    setFoundNotificationError(
+      error.message || 'Failed to notify the item owner.'
+    );
+  } finally {
+    setIsSubmittingFound(false);
+  }
   };
 
   // Submit an item report to the backend
@@ -334,12 +361,35 @@ export const ItemDetails = () => {
                   <div className="lost-help-icon">💡</div>
                   <div>
                     <h4>Have you found this item?</h4>
+
                     <p>
-                      If you discovered this item, please submit a found report or notify campus security so the owner can be reunited with it.
+                      If you discovered this item, notify the owner so you can
+                      coordinate its return.
                     </p>
-                    <Link to="/report/found">
-                      <Button variant="success" size="md">I Found This Item</Button>
-                    </Link>
+
+                    {isMyPost ? (
+                      <p>This is your lost item post.</p>
+                    ) : foundNotificationSuccess ? (
+                      <p>You have successfully notified the owner.</p>
+                    ) : item.status !== 'open' ? (
+                      <p>This item is no longer accepting found notifications.</p>
+                    ) : (
+                      <Button
+                        variant="success"
+                        size="md"
+                        onClick={() => {
+                          if (!isAuthenticated) {
+                            navigate('/login');
+                            return;
+                          }
+
+                          setFoundNotificationError('');
+                          setFoundDialogOpen(true);
+                        }}
+                      >
+                        I Found This Item
+                      </Button>
+                    )}
                   </div>
                 </div>
               )}
@@ -359,6 +409,28 @@ export const ItemDetails = () => {
           </div>
         </div>
       </div>
+
+<ConfirmationDialog
+  isOpen={foundDialogOpen}
+  title="Confirm Found Item"
+  message="Are you sure you have found this item? The owner will be notified of your response."
+  confirmText="Yes, I Found It"
+  cancelText="Cancel"
+  confirmVariant="success"
+  isLoading={isSubmittingFound}
+  onConfirm={handleFoundNotification}
+  onCancel={() => {
+    if (!isSubmittingFound) {
+      setFoundDialogOpen(false);
+      setFoundNotificationError('');
+    }
+  }}
+>
+  {foundNotificationError && (
+    <p className="text-danger">{foundNotificationError}</p>
+  )}
+</ConfirmationDialog>
+
 
       {/* Report Modal */}
       <Modal

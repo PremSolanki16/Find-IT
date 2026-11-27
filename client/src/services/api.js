@@ -151,6 +151,19 @@ export const submitClaimApi = (claimData) => {
     });
 };
 
+// Notify the owner that someone found their lost item
+export const createFoundNotificationApi = (itemId) => {
+    const token = localStorage.getItem("findit_token");
+
+    return apiRequest("/claims/found-notification", {
+        method: "POST",
+        headers: {
+            Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ itemId })
+    });
+};
+
 
 // Get claims submitted by the logged-in user
 export const getMyClaimsApi = () => {
@@ -192,6 +205,17 @@ export const getReceivedClaimsApi = () => {
     });
 };
 
+// Fetch found notifications received for the logged-in user's Lost Items
+export const getReceivedFoundNotificationsApi = () => {
+    const token = localStorage.getItem("findit_token");
+
+    return apiRequest("/claims/found-notifications/received", {
+        method: "GET",
+        headers: {
+            Authorization: `Bearer ${token}`
+        }
+    });
+};
 
 // Upload item images to the backend
 export const uploadImagesApi = (images) => {

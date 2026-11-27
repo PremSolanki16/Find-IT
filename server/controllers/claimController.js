@@ -152,6 +152,98 @@ const createClaim = async (req, res) => {
     }
 };
 
+
+// Create a found notification for an existing lost item
+const createFoundNotification = async (req, res) => {
+    try {
+        const { itemId } = req.body;
+
+        // Validate item ID
+        if (!itemId || !require("mongoose").isValidObjectId(itemId)) {
+            return res.status(400).json({
+                success: false,
+                message: "A valid item ID is required"
+            });
+        }
+
+        const item = await Item.findById(itemId);
+
+        // Verify that the item exists and is a lost item
+        if (!item || item.type !== "lost") {
+            return res.status(404).json({
+                success: false,
+                message: "Lost item not found"
+            });
+        }
+
+        // Only open lost items can receive found notifications
+        if (item.status !== "open") {
+            return res.status(400).json({
+                success: false,
+                message: "This lost item is not currently accepting notifications"
+            });
+        }
+
+        // Prevent the owner from reporting their own item
+        if (item.createdBy.toString() === req.user.id) {
+            return res.status(403).json({
+                success: false,
+                message: "You cannot report your own lost item"
+            });
+        }
+
+        // Prevent duplicate active notifications from the same user
+        const existingNotification = await Claim.findOne({
+            itemId,
+            claimantId: req.user.id,
+            flowType: "found_notification",
+            status: { $in: ["pending", "accepted"] }
+        });
+
+        if (existingNotification) {
+            return res.status(409).json({
+                success: false,
+                message: "You have already reported finding this item"
+            });
+        }
+
+        // Save the new interaction in the existing Claims collection
+        const foundNotification = await Claim.create({
+            itemId,
+            claimantId: req.user.id,
+            flowType: "found_notification",
+            answers: []
+        });
+
+        // Notify the owner of the lost item
+        const notification = await Notification.create({
+            recipientId: item.createdBy,
+            type: "found_notification_received",
+            title: "Someone found your lost item",
+            body: `Someone reported finding your item: ${item.title}`,
+            relatedItemId: item._id,
+            relatedClaimId: foundNotification._id
+        });
+
+        // Send the notification in real time
+        emitNotification(req, notification);
+
+        return res.status(201).json({
+            success: true,
+            message: "The item owner has been notified",
+            foundNotification
+        });
+
+    } catch (error) {
+        console.error("Create Found Notification Error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Failed to notify the item owner"
+        });
+    }
+};
+
 // Get claims submitted by the logged-in user
 const getMyClaims = async (req, res) => {
     try {
@@ -220,6 +312,54 @@ const getReceivedClaims = async (req, res) => {
         return res.status(500).json({
             success: false,
             message: "Failed to fetch received claims"
+        });
+    }
+};
+
+
+
+//Get all found notifications received for the logged-in user's Lost Items
+const getReceivedFoundNotifications = async (req, res) => {
+    try {
+        // Find only Lost Items posted by the currently logged-in user
+        const lostItems = await Item.find({
+            createdBy: req.user.id,
+            type: "lost"
+        }).select("_id");
+
+        // Extract the Lost Item IDs so we can find matching found notifications
+        const itemIds = lostItems.map(item => item._id);
+
+        // Find notifications linked to those Lost Items
+        const notifications = await Claim.find({
+            itemId: { $in: itemIds },
+            flowType: "found_notification"
+        })
+            // Populate item details but hide private verification clues
+            .populate({
+                path: "itemId",
+                select: "-privateClues"
+            })
+            // Get basic profile details of the user who reported finding the item
+            .populate("claimantId", "name email avatarUrl")
+            // Show the newest notifications first
+            .sort({ createdAt: -1 });
+
+        // Return the notifications to the frontend
+        return res.status(200).json({
+            success: true,
+            count: notifications.length,
+            notifications
+        });
+
+    } catch (error) {
+        // Log the actual error for debugging
+        console.error("Get Received Found Notifications Error:", error);
+
+        // Send a safe error message to the frontend
+        return res.status(500).json({
+            success: false,
+            message: "Failed to fetch found notifications"
         });
     }
 };
@@ -394,6 +534,8 @@ const updateClaimStatus = async (req, res) => {
 module.exports = {
     createClaim,
     getMyClaims,
+    createFoundNotification,
     getReceivedClaims,
-    updateClaimStatus
+    updateClaimStatus,
+    getReceivedFoundNotifications
 };
