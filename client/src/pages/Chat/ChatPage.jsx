@@ -1,4 +1,4 @@
-
+import { useParams } from 'react-router-dom';
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../../hooks/useAuth';
 import ConversationList from '../../components/chat/ConversationList';
@@ -12,7 +12,7 @@ import './ChatPage.css';
 
 export const ChatPage = () => {
   const { currentUser } = useAuth();
-
+  const { id: conversationIdFromUrl } = useParams();
   const [conversations, setConversations] = useState([]);
   const [messages, setMessages] = useState([]);
   const [selectedConvId, setSelectedConvId] = useState(null);
@@ -23,6 +23,7 @@ export const ChatPage = () => {
 
   const currentUserId = currentUser?._id;
 
+
   // Load conversations from the backend
   useEffect(() => {
     const loadConversations = async () => {
@@ -32,7 +33,17 @@ export const ChatPage = () => {
         setConversations(response.conversations);
 
         if (response.conversations.length > 0) {
-          setSelectedConvId(response.conversations[0]._id);
+          const targetConversation = response.conversations.find(
+            (conversation) => conversation._id === conversationIdFromUrl
+          );
+
+          setSelectedConvId(
+            targetConversation?._id || response.conversations[0]._id
+          );
+
+          if (targetConversation) {
+            setIsMobileChatOpen(true);
+          }
         }
       } catch (error) {
         console.error('Failed to load conversations:', error.message);
@@ -42,7 +53,7 @@ export const ChatPage = () => {
     };
 
     loadConversations();
-  }, []);
+  }, [conversationIdFromUrl]);
 
   // Connect to the authenticated Socket.IO server
   useEffect(() => {

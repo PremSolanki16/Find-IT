@@ -247,8 +247,14 @@ const createFoundNotification = async (req, res) => {
 // Get claims submitted by the logged-in user
 const getMyClaims = async (req, res) => {
     try {
+        // Fetch only existing ownership claims.
+        // Also include older records that were created before flowType was introduced.
         const claims = await Claim.find({
-            claimantId: req.user.id
+            claimantId: req.user.id,
+            $or: [
+                { flowType: "ownership_claim" },
+                { flowType: { $exists: false } }
+            ]
         })
             .populate({
                 path: "itemId",
@@ -280,14 +286,22 @@ const getMyClaims = async (req, res) => {
 // Get claims received for items posted by the logged-in finder
 const getReceivedClaims = async (req, res) => {
     try {
+        // Fetch only Found Items posted by the logged-in user.
+        // Lost Items use the separate found-notification workflow.
         const items = await Item.find({
-            createdBy: req.user.id
+            createdBy: req.user.id,
+            type: "found"
         }).select("_id");
 
         const itemIds = items.map((item) => item._id);
 
+        // Fetch only ownership claims, excluding found notifications.
         const claims = await Claim.find({
-            itemId: { $in: itemIds }
+            itemId: { $in: itemIds },
+            $or: [
+                { flowType: "ownership_claim" },
+                { flowType: { $exists: false } }
+            ]
         })
             .populate({
                 path: "itemId",
@@ -364,6 +378,229 @@ const getReceivedFoundNotifications = async (req, res) => {
     }
 };
 
+// Allow the Lost Item owner to accept or reject a found notification
+const updateFoundNotificationStatus = async (req, res) => {
+    try {
+        const { id } = req.params;
+        const { status } = req.body;
+
+        // Only acceptance and rejection are allowed in this operation
+        if (!["accepted", "rejected"].includes(status)) {
+            return res.status(400).json({
+                success: false,
+                message: "Status must be accepted or rejected"
+            });
+        }
+
+        // Validate the notification ID
+        if (!require("mongoose").isValidObjectId(id)) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid found notification ID"
+            });
+        }
+
+        // Find the found notification and its related Lost Item
+        const foundNotification = await Claim.findById(id).populate("itemId");
+
+        if (
+            !foundNotification ||
+            foundNotification.flowType !== "found_notification" ||
+            !foundNotification.itemId
+        ) {
+            return res.status(404).json({
+                success: false,
+                message: "Found notification not found"
+            });
+        }
+
+        const item = foundNotification.itemId;
+
+        // Only the owner of the Lost Item can accept or reject the notification
+        if (item.createdBy.toString() !== req.user.id) {
+            return res.status(403).json({
+                success: false,
+                message: "Only the Lost Item owner can review this notification"
+            });
+        }
+
+        // A notification can only be reviewed once
+        if (foundNotification.status !== "pending") {
+            return res.status(400).json({
+                success: false,
+                message: "This notification has already been reviewed"
+            });
+        }
+        // Keep the conversation reference for the acceptance notification
+        let foundConversation = null;
+        // Reserve the Lost Item for this finder when the owner accepts
+        if (status === "accepted") {
+            const reservedItem = await Item.findOneAndUpdate(
+                {
+                    _id: item._id,
+                    createdBy: req.user.id,
+                    type: "lost",
+                    status: "open"
+                },
+                {
+                    $set: { status: "claim_pending" }
+                },
+                { new: true }
+            );
+
+            // Prevent accepting multiple finders for the same Lost Item
+            if (!reservedItem) {
+                return res.status(409).json({
+                    success: false,
+                    message: "This Lost Item is no longer available for acceptance"
+                });
+            }
+
+            // Create or retrieve the private conversation for the owner and finder
+            foundConversation = await Conversation.findOneAndUpdate(
+                { claimId: foundNotification._id },
+                {
+                    $setOnInsert: {
+                        claimId: foundNotification._id,
+                        itemId: item._id,
+                        participantIds: [
+                            item.createdBy,
+                            foundNotification.claimantId
+                        ]
+                    }
+                },
+                {
+                    new: true,
+                    upsert: true,
+                    setDefaultsOnInsert: true
+                }
+            );
+        }
+
+        // Save the owner's decision
+        foundNotification.status = status;
+        foundNotification.reviewedBy = req.user.id;
+        await foundNotification.save();
+        // Notify the finder about the owner's decision
+        const notification = await Notification.create({
+            recipientId: foundNotification.claimantId,
+            type: status === "accepted"
+                ? "found_notification_accepted"
+                : "found_notification_rejected",
+            title: status === "accepted"
+                ? "Your found report was accepted"
+                : "Your found report was rejected",
+            body: status === "accepted"
+                ? `The owner accepted your report for: ${item.title}. You can now chat with the owner.`
+                : `The owner rejected your report for: ${item.title}.`,
+            relatedItemId: item._id,
+            relatedClaimId: foundNotification._id,
+            ...(foundConversation && {
+                relatedConversationId: foundConversation._id
+            })
+        });
+
+        // Deliver the notification in real time
+        emitNotification(req, notification);
+        // Return the updated notification with item and finder details
+        const updatedNotification = await Claim.findById(id)
+            .populate({
+                path: "itemId",
+                select: "-privateClues"
+            })
+            .populate("claimantId", "name email avatarUrl")
+            .populate("reviewedBy", "name email avatarUrl");
+
+        return res.status(200).json({
+            success: true,
+            message: `Found notification ${status} successfully`,
+            notification: updatedNotification
+        });
+
+    } catch (error) {
+        console.error("Update Found Notification Status Error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Failed to update found notification status"
+        });
+    }
+};
+
+// Confirm handover of a lost item after a found notification is accepted
+const completeFoundNotification = async (req, res) => {
+    try {
+        const { id } = req.params;
+
+        if (!require("mongoose").isValidObjectId(id)) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid notification ID"
+            });
+        }
+
+        const claim = await Claim.findById(id).populate("itemId");
+
+        if (!claim || !claim.itemId) {
+            return res.status(404).json({
+                success: false,
+                message: "Found notification not found"
+            });
+        }
+
+        if (claim.flowType !== "found_notification") {
+            return res.status(400).json({
+                success: false,
+                message: "This is not a found notification"
+            });
+        }
+
+        // Only the original Lost Item owner can confirm handover
+        if (claim.itemId.createdBy.toString() !== req.user.id) {
+            return res.status(403).json({
+                success: false,
+                message: "Only the item owner can confirm handover"
+            });
+        }
+
+        if (claim.status !== "accepted") {
+            return res.status(400).json({
+                success: false,
+                message: "Only an accepted found notification can be completed"
+            });
+        }
+
+        if (claim.itemId.type !== "lost" ||
+            claim.itemId.status !== "claim_pending") {
+            return res.status(409).json({
+                success: false,
+                message: "This item is not ready for handover confirmation"
+            });
+        }
+
+        // Complete the notification and mark the original Lost Item as returned
+        claim.status = "completed";
+        await claim.save();
+
+        claim.itemId.status = "returned";
+        await claim.itemId.save();
+
+        return res.status(200).json({
+            success: true,
+            message: "Handover confirmed successfully",
+            claim
+        });
+
+    } catch (error) {
+        console.error("Complete Found Notification Error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Failed to confirm handover"
+        });
+    }
+};
+
 // Update a claim status based on the logged-in user's permissions
 const updateClaimStatus = async (req, res) => {
     try {
@@ -409,7 +646,13 @@ const updateClaimStatus = async (req, res) => {
                 message: "Claim not found"
             });
         }
-
+        if (claim.flowType === "found_notification") {
+        return res.status(400).json({
+            success: false,
+            message:
+            "Found notifications must be updated through the found notification endpoints",
+        });
+        }
         const isFinder =
             claim.itemId.createdBy.toString() === req.user.id;
 
@@ -535,7 +778,9 @@ module.exports = {
     createClaim,
     getMyClaims,
     createFoundNotification,
+    updateFoundNotificationStatus,
     getReceivedClaims,
     updateClaimStatus,
-    getReceivedFoundNotifications
+    getReceivedFoundNotifications,
+    completeFoundNotification
 };

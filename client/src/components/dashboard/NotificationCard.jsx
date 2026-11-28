@@ -20,6 +20,17 @@ export const NotificationCard = ({
       case 'claim_rejected':
         return '/dashboard/claims';
 
+      case 'found_notification_received':
+        return '/dashboard/lost-items';
+
+      case 'found_notification_accepted':
+      return notification.relatedConversationId
+        ? `/chat/${notification.relatedConversationId}`
+        : '/chat';
+
+      case 'found_notification_rejected':
+        return '/notifications';
+
       case 'new_message':
         return '/chat';
 
@@ -38,8 +49,14 @@ export const NotificationCard = ({
       case 'claim_accepted': return '🎉';
       case 'claim_received': return '📋';
       case 'claim_rejected': return '❌';
+
+      case 'found_notification_received': return '🔎';
+      case 'found_notification_accepted': return '🤝';
+      case 'found_notification_rejected': return '❌';
+
       case 'new_message': return '💬';
       case 'item_update': return '📢';
+
       default: return '🔔';
     }
   };

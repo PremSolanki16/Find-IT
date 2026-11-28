@@ -216,6 +216,29 @@ export const getReceivedFoundNotificationsApi = () => {
         }
     });
 };
+// Accept or reject a found notification for a Lost Item.
+export const updateFoundNotificationStatusApi = (id, status) => {
+  const token = localStorage.getItem("findit_token");
+
+  return apiRequest(`/claims/found-notifications/${id}/status`, {
+    method: "PATCH",
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ status }),
+  });
+};
+export const completeFoundNotificationApi = (id) => {
+  const token = localStorage.getItem('findit_token');
+
+  return apiRequest(`/claims/found-notifications/${id}/complete`, {
+    method: 'PATCH',
+    headers: {
+      Authorization: `Bearer ${token}`
+    }
+  });
+};
+
 
 // Upload item images to the backend
 export const uploadImagesApi = (images) => {

@@ -8,7 +8,9 @@ const {
     getReceivedClaims,
     getReceivedFoundNotifications,
     updateClaimStatus,
-    createFoundNotification
+    updateFoundNotificationStatus,
+    createFoundNotification,
+    completeFoundNotification
 } = require("../controllers/claimController");
 
 const authMiddleware = require("../middleware/authMiddleware");
@@ -29,4 +31,16 @@ router.get("/found-notifications/received",authMiddleware,getReceivedFoundNotifi
 // Update a claim status
 router.patch("/:id/status", authMiddleware, updateClaimStatus);
 
+// Allow the Lost Item owner to accept or reject a found notification
+router.patch(
+    "/found-notifications/:id/status",
+    authMiddleware,
+    updateFoundNotificationStatus
+);
+
+router.patch(
+    "/found-notifications/:id/complete",
+    authMiddleware,
+    completeFoundNotification
+);
 module.exports = router;
