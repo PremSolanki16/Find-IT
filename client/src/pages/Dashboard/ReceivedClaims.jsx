@@ -1,11 +1,18 @@
 import React, { useEffect, useState } from 'react';
-import { getReceivedClaimsApi, updateClaimStatusApi } from '../../services/api';
+import {
+  getReceivedClaimsApi,
+  getConversationsApi,
+  updateClaimStatusApi,
+  updateFoundNotificationStatusApi,
+  completeFoundNotificationApi
+} from '../../services/api';
 import ClaimCard from '../../components/claims/ClaimCard';
 import EmptyState from '../../components/common/EmptyState';
 import './DashboardPages.css';
 
 export const ReceivedClaims = () => {
 const [receivedClaims, setReceivedClaims] = useState([]);
+const [conversations, setConversations] = useState([]);
 const [isLoading, setIsLoading] = useState(true);
 const [error, setError] = useState('');
 
@@ -28,29 +35,61 @@ const [error, setError] = useState('');
     fetchReceivedClaims();
   }, []);
 
-  // Update a claim status through the backend
-  const handleClaimStatusUpdate = async (id, status, note = '') => {
-    try {
-      const response = await updateClaimStatusApi(id, status, note);
+  // Fetch conversations to connect accepted reports with their chats
+  useEffect(() => {
+    const fetchConversations = async () => {
+      try {
+        const response = await getConversationsApi();
+        setConversations(response.conversations || []);
+      } catch (err) {
+        console.error('Failed to fetch conversations:', err);
+      }
+    };
 
+    fetchConversations();
+  }, []);
+
+
+// Update ownership claims and found-item reports
+const handleClaimStatusUpdate = async (id, status, note = '') => {
+  try {
+    const claim = receivedClaims.find((item) => item._id === id);
+
+    if (!claim) return;
+
+    let response;
+
+    if (claim.flowType === 'found_notification') {
+      if (status === 'completed') {
+        response = await completeFoundNotificationApi(id);
+      } else {
+        response = await updateFoundNotificationStatusApi(id, status);
+      }
+    } else {
+      response = await updateClaimStatusApi(id, status, note);
+    }
+
+    const updatedClaim = response.claim || response.notification;
+
+    if (updatedClaim) {
       setReceivedClaims((previousClaims) =>
-        previousClaims.map((claim) =>
-          claim._id === id ? response.claim : claim
+        previousClaims.map((item) =>
+          item._id === id ? updatedClaim : item
         )
       );
-    } catch (err) {
-      alert(err.message || 'Failed to update claim status.');
     }
-  };
-
+  } catch (err) {
+    alert(err.message || 'Failed to update claim status.');
+  }
+};
 
   return (
     <div className="dash-subpage">
       <div className="subpage-header">
         <div>
-          <h2 className="subpage-title">Received Ownership Claims</h2>
+          <h2 className="subpage-title">Received Claims & Found Reports</h2>
           <p className="subpage-desc">
-            Review submitted proof from campus members claiming items you found. Compare answers with your secret clues before accepting.
+            Review ownership claims submitted for your Found Items and reports from people who found your Lost Items.
           </p>
         </div>
       </div>
@@ -70,6 +109,12 @@ const [error, setError] = useState('');
           {receivedClaims.map((claim) => {
             const item = claim.itemId;
             const claimant = claim.claimantId;
+            const conversation = conversations.find(
+              (conversation) =>
+                String(conversation.claimId?._id || conversation.claimId) ===
+                String(claim._id)
+            );
+
             return (
               <ClaimCard
                 key={claim._id}
@@ -77,6 +122,7 @@ const [error, setError] = useState('');
                 item={item}
                 claimant={claimant}
                 isFinderView={true}
+                conversationId={conversation?._id}
                 onAccept={(id) => handleClaimStatusUpdate(id, 'accepted')}
                 onReject={(id, note) => handleClaimStatusUpdate(id, 'rejected', note)}
                 onComplete={(id) => handleClaimStatusUpdate(id, 'completed')}

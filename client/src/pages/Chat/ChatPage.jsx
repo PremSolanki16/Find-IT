@@ -32,18 +32,24 @@ export const ChatPage = () => {
 
         setConversations(response.conversations);
 
-        if (response.conversations.length > 0) {
+        if (conversationIdFromUrl) {
+          // Open only the conversation requested in the URL
           const targetConversation = response.conversations.find(
-            (conversation) => conversation._id === conversationIdFromUrl
-          );
-
-          setSelectedConvId(
-            targetConversation?._id || response.conversations[0]._id
+            (conversation) =>
+              String(conversation._id) === String(conversationIdFromUrl)
           );
 
           if (targetConversation) {
+            setSelectedConvId(targetConversation._id);
             setIsMobileChatOpen(true);
+          } else {
+            // Do not open another conversation if the requested one is unavailable
+            setSelectedConvId(null);
+            setIsMobileChatOpen(false);
           }
+        } else if (response.conversations.length > 0) {
+          // Normal /chat page: retain existing first-conversation behaviour
+          setSelectedConvId(response.conversations[0]._id);
         }
       } catch (error) {
         console.error('Failed to load conversations:', error.message);

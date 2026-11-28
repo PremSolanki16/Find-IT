@@ -16,7 +16,8 @@ export const ClaimCard = ({
   onAccept,
   onReject,
   onComplete,
-  onCancel
+  onCancel,
+  conversationId
 }) => {
   const [showRejectDialog, setShowRejectDialog] = useState(false);
   const [showCancelDialog, setShowCancelDialog] = useState(false);
@@ -25,7 +26,7 @@ export const ClaimCard = ({
   const navigate = useNavigate();
 
   if (!claim) return null;
-
+  const isFoundNotification = claim.flowType === 'found_notification';
   const itemImage = (item?.imageUrls && item.imageUrls[0]) || 'https://images.unsplash.com/photo-1584438784894-089d6a62b8fa?auto=format&fit=crop&w=400&q=80';
 
   const handleConfirmReject = () => {
@@ -41,6 +42,15 @@ export const ClaimCard = ({
     }
     setShowCancelDialog(false);
   };
+
+const handleOpenChat = () => {
+  if (!conversationId) {
+    alert('Conversation not available. Please try again later.');
+    return;
+  }
+
+  navigate(`/chat/${conversationId}`);
+};
 
   return (
     <div className="claim-card card">
@@ -61,7 +71,9 @@ export const ClaimCard = ({
           </div>
 
           <div className="claim-item-info">
-            <span className="claim-found-label">Found Item</span>
+            <span className="claim-found-label">
+              {isFoundNotification ? 'Lost Item Report' : 'Found Item'}
+            </span>
             <h4 className="claim-item-title">
               {item ? (
                 <Link to={`/items/${item._id}`}>{item.title}</Link>
@@ -85,7 +97,9 @@ export const ClaimCard = ({
         {/* Counterpart Profile Column */}
         <div className="claim-counterpart-section">
           <span className="section-subhead">
-            {isFinderView ? 'Claimant (Believes it is theirs)' : 'Item Posted By'}
+            {isFoundNotification
+              ? (isFinderView ? 'Person Who Found Your Item' : 'Original Item Owner')
+              : (isFinderView ? 'Claimant (Believes it is theirs)' : 'Item Posted By')}
           </span>
           <div className="user-mini-badge">
             <img 
@@ -105,46 +119,57 @@ export const ClaimCard = ({
         </div>
       </div>
 
-      {/* Verification Answers */}
-      <div className="claim-answers-container">
-        <div className="answers-toggle-row">
-          <span className="answers-heading">
-            Submitted Proof of Ownership ({claim.answers?.length || 0} Questions Answered)
-          </span>
-          <button
-            type="button"
-            className="answers-toggle-btn"
-            onClick={() => setExpandedAnswers(prev => !prev)}
-          >
-            {expandedAnswers ? 'Hide Answers ▲' : 'Review Answers ▼'}
-          </button>
+      {/* Verification Answers / Found Item Report Details */}
+      {isFoundNotification ? (
+        <div className="claim-answers-container">
+          <span className="answers-heading">Found Item Report</span>
+          <p>
+            {isFinderView
+              ? 'A campus member has reported finding your lost item. Review the report and accept or reject it.'
+              : 'You reported that you found this lost item. The original owner will review your report.'}
+          </p>
         </div>
-
-        {expandedAnswers && (
-          <div className="answers-list">
-            {claim.answers && claim.answers.length > 0 ? (
-              claim.answers.map((ans, idx) => (
-                <div key={idx} className="qa-block">
-                  <div className="qa-question">
-                    <strong>Q{idx + 1}:</strong> {ans.question}
-                  </div>
-                  <div className="qa-answer">
-                    <strong>Claimant Response:</strong> "{ans.answer}"
-                  </div>
-                </div>
-              ))
-            ) : (
-              <p className="no-answers-note">No additional written verification provided.</p>
-            )}
-
-            {claim.reviewNote && (
-              <div className="review-note-box">
-                <strong>Review Note from Finder:</strong> {claim.reviewNote}
-              </div>
-            )}
+      ) : (
+        <div className="claim-answers-container">
+          <div className="answers-toggle-row">
+            <span className="answers-heading">
+              Submitted Proof of Ownership ({claim.answers?.length || 0} Questions Answered)
+            </span>
+            <button
+              type="button"
+              className="answers-toggle-btn"
+              onClick={() => setExpandedAnswers(prev => !prev)}
+            >
+              {expandedAnswers ? 'Hide Answers ▲' : 'Review Answers ▼'}
+            </button>
           </div>
-        )}
-      </div>
+
+          {expandedAnswers && (
+            <div className="answers-list">
+              {claim.answers && claim.answers.length > 0 ? (
+                claim.answers.map((ans, idx) => (
+                  <div key={idx} className="qa-block">
+                    <div className="qa-question">
+                      <strong>Q{idx + 1}:</strong> {ans.question}
+                    </div>
+                    <div className="qa-answer">
+                      <strong>Claimant Response:</strong> "{ans.answer}"
+                    </div>
+                  </div>
+                ))
+              ) : (
+                <p className="no-answers-note">No additional written verification provided.</p>
+              )}
+
+              {claim.reviewNote && (
+                <div className="review-note-box">
+                  <strong>Review Note from Finder:</strong> {claim.reviewNote}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Action Footer */}
       <div className="claim-card-actions">
@@ -177,7 +202,7 @@ export const ClaimCard = ({
                 <Button 
                   variant="primary" 
                   size="sm" 
-                  onClick={() => navigate('/chat')}
+                  onClick={handleOpenChat}
                   icon={<MessageSquareIcon size={14} />}
                 >
                   Coordinate Handover in Chat
@@ -205,27 +230,33 @@ export const ClaimCard = ({
             {claim.status === 'pending' && (
               <div className="action-buttons-wrap">
                 <span className="pending-wait-text">
-                  Waiting for finder to review your verification details...
+                  {isFoundNotification
+                    ? 'Your report has been sent. Waiting for the item owner to review it...'
+                    : 'Waiting for finder to review your verification details...'}
                 </span>
-                <Button 
-                  variant="ghost" 
-                  size="sm" 
+                {!isFoundNotification && (
+                <Button
+                  variant="ghost"
+                  size="sm"
                   onClick={() => setShowCancelDialog(true)}
                 >
                   Withdraw Claim
                 </Button>
+              )}
               </div>
             )}
 
             {claim.status === 'accepted' && (
               <div className="action-buttons-wrap">
                 <span className="accepted-ready-text">
-                  🎉 Your claim was accepted!
+                  {isFoundNotification
+                    ? 'The item owner accepted your report!'
+                    : '🎉 Your claim was accepted!'}
                 </span>
                 <Button 
                   variant="primary" 
                   size="sm" 
-                  onClick={() => navigate('/chat')}
+                  onClick={handleOpenChat}
                   icon={<MessageSquareIcon size={14} />}
                 >
                   Chat with Finder
@@ -241,7 +272,9 @@ export const ClaimCard = ({
 
             {claim.status === 'rejected' && (
               <span className="rejected-label-badge">
-                This claim was declined by the finder.
+                {isFoundNotification
+                  ? 'The item owner declined your report.'
+                  : 'This claim was declined by the finder.'}
               </span>
             )}
           </>

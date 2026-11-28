@@ -126,7 +126,9 @@ export const MyFoundItems = () => {
       render: (row) => {
       // Find claims belonging to the current found item
       const itemClaims = claims.filter(
-        (claim) => (claim.itemId?._id || claim.itemId) === row._id
+        (claim) =>
+          (claim.itemId?._id || claim.itemId) === row._id &&
+          claim.flowType !== 'found_notification'
       );
 
       const pending = itemClaims.filter(

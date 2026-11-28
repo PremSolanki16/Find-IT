@@ -348,20 +348,18 @@ const foundNotificationColumns = [
     Users who have reported finding one of your Lost Items will appear here.
   </p>
 
-  {isNotificationsLoading ? (
-    <p>Loading found notifications...</p>
-  ) : notificationsError ? (
-    <p>{notificationsError}</p>
-  ) : foundNotifications.length === 0 ? (
-    <p>No one has reported finding your Lost Items yet.</p>
-  ) : (
-    <DataTable
-      columns={foundNotificationColumns}
-      data={foundNotifications}
-      searchable={false}
-      emptyMessage="No found notifications available."
-    />
-  )}
+{isNotificationsLoading ? (
+  <p>Loading found notifications...</p>
+) : notificationsError ? (
+  <p>{notificationsError}</p>
+) : (
+  <DataTable
+    columns={foundNotificationColumns}
+    data={foundNotifications}
+    searchable={false}
+    emptyMessage="No one has reported finding your Lost Items yet."
+  />
+)}
 </div>
       {deleteError && <p>{deleteError}</p>}
       {isLoading ? (

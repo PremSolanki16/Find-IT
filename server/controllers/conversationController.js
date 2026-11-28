@@ -7,6 +7,7 @@ const getConversations = async (req, res) => {
         const conversations = await Conversation.find({
             participantIds: req.user.id
         })
+            .select("claimId itemId participantIds lastMessageAt createdAt")
             .populate("itemId", "title type imageUrls locationName status")
             .populate("participantIds", "name avatarUrl")
             .sort({ lastMessageAt: -1, createdAt: -1 });

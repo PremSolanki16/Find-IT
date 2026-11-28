@@ -244,15 +244,15 @@ const createFoundNotification = async (req, res) => {
     }
 };
 
-// Get claims submitted by the logged-in user
+
+// Get claims and found-item reports submitted by the logged-in user
 const getMyClaims = async (req, res) => {
     try {
-        // Fetch only existing ownership claims.
-        // Also include older records that were created before flowType was introduced.
         const claims = await Claim.find({
             claimantId: req.user.id,
             $or: [
                 { flowType: "ownership_claim" },
+                { flowType: "found_notification" },
                 { flowType: { $exists: false } }
             ]
         })
@@ -283,24 +283,40 @@ const getMyClaims = async (req, res) => {
     }
 };
 
-// Get claims received for items posted by the logged-in finder
+
+
+// Get claims and found-item reports received for items posted by the logged-in user
 const getReceivedClaims = async (req, res) => {
     try {
-        // Fetch only Found Items posted by the logged-in user.
-        // Lost Items use the separate found-notification workflow.
+        // Fetch both Found Items and Lost Items posted by the logged-in user
         const items = await Item.find({
             createdBy: req.user.id,
-            type: "found"
-        }).select("_id");
+            type: { $in: ["found", "lost"] }
+        }).select("_id type");
 
-        const itemIds = items.map((item) => item._id);
+        const foundItemIds = items
+            .filter((item) => item.type === "found")
+            .map((item) => item._id);
 
-        // Fetch only ownership claims, excluding found notifications.
+        const lostItemIds = items
+            .filter((item) => item.type === "lost")
+            .map((item) => item._id);
+
+        // Fetch ownership claims for Found Items
+        // and found notifications for Lost Items
         const claims = await Claim.find({
-            itemId: { $in: itemIds },
             $or: [
-                { flowType: "ownership_claim" },
-                { flowType: { $exists: false } }
+                {
+                    itemId: { $in: foundItemIds },
+                    $or: [
+                        { flowType: "ownership_claim" },
+                        { flowType: { $exists: false } }
+                    ]
+                },
+                {
+                    itemId: { $in: lostItemIds },
+                    flowType: "found_notification"
+                }
             ]
         })
             .populate({
@@ -320,6 +336,7 @@ const getReceivedClaims = async (req, res) => {
             count: claims.length,
             claims
         });
+
     } catch (error) {
         console.error("Get Received Claims Error:", error);
 
