@@ -14,7 +14,12 @@ const claimSchema = new mongoose.Schema(
             ref: "User",
             required: true
         },
-
+        
+        flowType: {
+            type: String,
+            enum: ["ownership_claim", "found_notification"],
+            default: "ownership_claim"
+        },
         answers: [
             {
                 question: {

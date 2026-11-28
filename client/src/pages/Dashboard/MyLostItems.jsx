@@ -1,7 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
-import { getAllItemsApi, deleteItemApi } from '../../services/api';
+import {
+  getAllItemsApi,
+  deleteItemApi,
+  getReceivedFoundNotificationsApi,
+  updateFoundNotificationStatusApi,
+  completeFoundNotificationApi
+} from '../../services/api';
+
 import StatusBadge from '../../components/common/StatusBadge';
 import Button from '../../components/common/Button';
 import ConfirmationDialog from '../../components/common/ConfirmationDialog';
@@ -19,6 +26,19 @@ export const MyLostItems = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [fetchError, setFetchError] = useState('');  
   const navigate = useNavigate();
+  // Store people who have reported finding the user's Lost Items
+  const [foundNotifications, setFoundNotifications] = useState([]);
+
+  const [isNotificationsLoading, setIsNotificationsLoading] = useState(true);
+  const [notificationsError, setNotificationsError] = useState('');
+  const [selectedHandoverNotification, setSelectedHandoverNotification] = useState(null);
+  const [isCompletingHandover, setIsCompletingHandover] = useState(false);
+  const [handoverError, setHandoverError] = useState('');
+  // Track which found notification the owner wants to review
+  const [selectedFoundNotification, setSelectedFoundNotification] = useState(null);
+  const [foundNotificationAction, setFoundNotificationAction] = useState('');
+  const [isUpdatingFoundNotification, setIsUpdatingFoundNotification] = useState(false);
+  const [foundNotificationActionError, setFoundNotificationActionError] = useState('');
 
   const [deleteTargetId, setDeleteTargetId] = useState(null);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
@@ -40,6 +60,25 @@ export const MyLostItems = () => {
     fetchItems();
   }, []);
 
+  // Fetch found notifications separately from the user's Lost Items
+useEffect(() => {
+  const fetchFoundNotifications = async () => {
+    try {
+      const response = await getReceivedFoundNotificationsApi();
+
+      // Store the notifications returned by the backend
+      setFoundNotifications(response.notifications || []);
+    } catch (error) {
+      setNotificationsError(
+        error.message || 'Failed to load found notifications.'
+      );
+    } finally {
+      setIsNotificationsLoading(false);
+    }
+  };
+
+  fetchFoundNotifications();
+}, []);
 
   // Filter items created by the logged-in user
   const myLostItems = items.filter(
@@ -67,6 +106,87 @@ export const MyLostItems = () => {
       setDeleteError(error.message || 'Failed to remove item.');
     }
   };
+
+  // Accept or reject the selected found notification
+const handleFoundNotificationAction = async () => {
+  if (!selectedFoundNotification || !foundNotificationAction) return;
+
+  setIsUpdatingFoundNotification(true);
+  setFoundNotificationActionError('');
+
+  try {
+    // Send the owner's decision to the backend
+    const response = await updateFoundNotificationStatusApi(
+      selectedFoundNotification._id,
+      foundNotificationAction
+    );
+
+    // Update the selected row without reloading the complete page
+    setFoundNotifications((currentNotifications) =>
+      currentNotifications.map((notification) =>
+        notification._id === selectedFoundNotification._id
+          ? {
+              ...notification,
+              ...(response.notification || {}),
+              // Use the status saved by the backend, falling back to the requested status
+status: response.notification?.status || foundNotificationAction
+            }
+          : notification
+      )
+    );
+
+    setSelectedFoundNotification(null);
+    setFoundNotificationAction('');
+  } catch (error) {
+    setFoundNotificationActionError(
+      error.message || 'Failed to update the found notification.'
+    );
+  } finally {
+    setIsUpdatingFoundNotification(false);
+  }
+};
+
+const handleCompleteHandover = async () => {
+  if (!selectedHandoverNotification) return;
+
+  setIsCompletingHandover(true);
+  setHandoverError('');
+
+  try {
+    const response = await completeFoundNotificationApi(
+      selectedHandoverNotification._id
+    );
+
+    setFoundNotifications((currentNotifications) =>
+      currentNotifications.map((notification) =>
+        notification._id === selectedHandoverNotification._id
+          ? {
+              ...notification,
+              status: response.claim?.status || 'completed',
+            }
+          : notification
+      )
+    );
+
+    const itemId = selectedHandoverNotification.itemId?._id;
+
+    setItems((currentItems) =>
+      currentItems.map((item) =>
+        item._id === itemId
+          ? { ...item, status: 'returned' }
+          : item
+      )
+    );
+
+    setSelectedHandoverNotification(null);
+  } catch (error) {
+    setHandoverError(
+      error.message || 'Failed to confirm item handover.'
+    );
+  } finally {
+    setIsCompletingHandover(false);
+  }
+};
 
   const columns = [
     {
@@ -138,6 +258,73 @@ export const MyLostItems = () => {
       )
     }
   ];
+// Columns used to display people who reported finding Lost Items
+
+const foundNotificationColumns = [
+  {
+    header: 'Lost Item',
+    render: (row) => row.itemId?.title || 'Item unavailable'
+  },
+  {
+    header: 'Reported By',
+    render: (row) => row.claimantId?.name || 'User unavailable'
+  },
+  {
+    header: 'Date Reported',
+    accessor: 'createdAt',
+    render: (row) => formatDate(row.createdAt)
+  },
+  {
+    header: 'Status',
+    accessor: 'status',
+    render: (row) => <StatusBadge status={row.status} size="sm" />
+  },
+  {
+    header: 'Actions',
+    render: (row) => (
+      row.status === 'pending' ? (
+        <div className="table-actions-cell">
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={() => {
+              setSelectedFoundNotification(row);
+              setFoundNotificationAction('accepted');
+              setFoundNotificationActionError('');
+            }}
+          >
+            Accept
+          </Button>
+
+          <Button
+            variant="danger"
+            size="sm"
+            onClick={() => {
+              setSelectedFoundNotification(row);
+              setFoundNotificationAction('rejected');
+              setFoundNotificationActionError('');
+            }}
+          >
+            Reject
+          </Button>
+        </div>
+      ) : row.status === 'accepted' ? (
+        <Button
+          variant="primary"
+          size="sm"
+          onClick={() => {
+            setSelectedHandoverNotification(row);
+            setHandoverError('');
+          }}
+        >
+          Confirm Handover
+        </Button>
+      ) : (
+        '—'
+      )
+    )
+  }
+];
 
   return (
     <div className="dash-subpage">
@@ -154,7 +341,28 @@ export const MyLostItems = () => {
           </Button>
         </Link>
       </div>
+{/* Incoming reports from people who found the user's Lost Items */}
+<div className="found-notifications-section">
+  <h3 className="subpage-title">People Who Found Your Items</h3>
+  <p className="subpage-desc">
+    Users who have reported finding one of your Lost Items will appear here.
+  </p>
 
+  {isNotificationsLoading ? (
+    <p>Loading found notifications...</p>
+  ) : notificationsError ? (
+    <p>{notificationsError}</p>
+  ) : foundNotifications.length === 0 ? (
+    <p>No one has reported finding your Lost Items yet.</p>
+  ) : (
+    <DataTable
+      columns={foundNotificationColumns}
+      data={foundNotifications}
+      searchable={false}
+      emptyMessage="No found notifications available."
+    />
+  )}
+</div>
       {deleteError && <p>{deleteError}</p>}
       {isLoading ? (
         <p>Loading your lost items...</p>
@@ -175,6 +383,61 @@ export const MyLostItems = () => {
               searchPlaceholder="Search my lost items..."
             />
           )}
+
+      {/* Confirm the owner's decision about a found notification */}
+      <ConfirmationDialog
+        isOpen={Boolean(selectedFoundNotification)}
+        title={
+          foundNotificationAction === 'accepted'
+            ? 'Accept Found Notification'
+            : 'Reject Found Notification'
+        }
+        message={
+          foundNotificationAction === 'accepted'
+            ? 'Are you sure you want to accept this report? You will be able to communicate with the finder.'
+            : 'Are you sure you want to reject this report?'
+        }
+        confirmText={
+          foundNotificationAction === 'accepted' ? 'Accept' : 'Reject'
+        }
+        confirmVariant={
+          foundNotificationAction === 'accepted' ? 'primary' : 'danger'
+        }
+        isLoading={isUpdatingFoundNotification}
+        onConfirm={handleFoundNotificationAction}
+        onCancel={() => {
+          if (!isUpdatingFoundNotification) {
+            setSelectedFoundNotification(null);
+            setFoundNotificationAction('');
+            setFoundNotificationActionError('');
+          }
+        }}
+      >
+        {foundNotificationActionError && (
+          <p className="text-danger">{foundNotificationActionError}</p>
+        )}
+      </ConfirmationDialog>
+
+      {/* Confirm physical handover of the lost item */}
+      <ConfirmationDialog
+        isOpen={Boolean(selectedHandoverNotification)}
+        title="Confirm Item Handover"
+        message="Have you physically received this item from the finder? Confirming will mark the Lost Item as returned."
+        confirmText="Confirm Handover"
+        confirmVariant="primary"
+        isLoading={isCompletingHandover}
+        onConfirm={handleCompleteHandover}
+        onCancel={() => {
+          if (!isCompletingHandover) {
+            setSelectedHandoverNotification(null);
+            setHandoverError('');
+          }
+        }}
+      >
+        {handoverError && (
+          <p className="text-danger">{handoverError}</p>
+        )}
+      </ConfirmationDialog>
 
       <ConfirmationDialog
         isOpen={showDeleteDialog}

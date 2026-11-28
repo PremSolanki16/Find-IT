@@ -12,6 +12,9 @@ const notificationSchema = new mongoose.Schema(
             type: String,
             enum: [
                 "claim_received",
+                "found_notification_received",
+                "found_notification_accepted",
+                "found_notification_rejected",
                 "claim_accepted",
                 "claim_rejected",
                 "new_message",
