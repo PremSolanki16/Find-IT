@@ -1,8 +1,10 @@
+
 import React, { useState, useEffect } from 'react';
 import {
   getAllItemsApi,
   getMyClaimsApi,
   getReceivedClaimsApi,
+  getConversationsApi,
   updateClaimStatusApi
 } from '../../services/api';
 import { Link, useNavigate } from 'react-router-dom';
@@ -18,15 +20,16 @@ import './DashboardPages.css';
 
 export const DashboardOverview = () => {
   const { currentUser } = useAuth();
-  
   const navigate = useNavigate();
+
   const [items, setItems] = useState([]);
   const [isLoadingItems, setIsLoadingItems] = useState(true);
   const [itemsError, setItemsError] = useState('');
 
-const [myClaims, setMyClaims] = useState([]);
-const [receivedClaims, setReceivedClaims] = useState([]);
-const [isLoadingClaims, setIsLoadingClaims] = useState(true);
+  const [myClaims, setMyClaims] = useState([]);
+  const [receivedClaims, setReceivedClaims] = useState([]);
+  const [conversations, setConversations] = useState([]);
+  const [isLoadingClaims, setIsLoadingClaims] = useState(true);
 
   // Fetch all items from the backend when the dashboard loads
   useEffect(() => {
@@ -47,19 +50,25 @@ const [isLoadingClaims, setIsLoadingClaims] = useState(true);
     fetchItems();
   }, []);
 
-  // Fetch submitted and received claims from the backend
+  // Fetch submitted claims, received claims, and conversations
   useEffect(() => {
     const fetchClaims = async () => {
       try {
         setIsLoadingClaims(true);
 
-        const [myClaimsResponse, receivedClaimsResponse] = await Promise.all([
+        const [
+          myClaimsResponse,
+          receivedClaimsResponse,
+          conversationsResponse
+        ] = await Promise.all([
           getMyClaimsApi(),
-          getReceivedClaimsApi()
+          getReceivedClaimsApi(),
+          getConversationsApi()
         ]);
 
         setMyClaims(myClaimsResponse.claims || []);
         setReceivedClaims(receivedClaimsResponse.claims || []);
+        setConversations(conversationsResponse.conversations || []);
       } catch (error) {
         console.error('Failed to load dashboard claims:', error);
       } finally {
@@ -71,24 +80,30 @@ const [isLoadingClaims, setIsLoadingClaims] = useState(true);
   }, []);
 
   // Update claim status through the backend
-const handleClaimStatusUpdate = async (id, status, note = '') => {
-  try {
-    const response = await updateClaimStatusApi(id, status, note);
+  const handleClaimStatusUpdate = async (id, status, note = '') => {
+    try {
+      const response = await updateClaimStatusApi(id, status, note);
 
-    setReceivedClaims((previousClaims) =>
-      previousClaims.map((claim) =>
-        claim._id === id ? response.claim : claim
-      )
-    );
-  } catch (error) {
-    alert(error.message || 'Failed to update claim status.');
-  }
-};
+      setReceivedClaims((previousClaims) =>
+        previousClaims.map((claim) =>
+          claim._id === id ? response.claim : claim
+        )
+      );
+    } catch (error) {
+      alert(error.message || 'Failed to update claim status.');
+    }
+  };
+
   const myUserId = currentUser?._id;
 
   // Filter backend items created by the current user
-  const myLostItems = items.filter(i => i.createdBy?._id === myUserId && i.type === 'lost');
-  const myFoundItems = items.filter(i => i.createdBy?._id === myUserId && i.type === 'found');
+  const myLostItems = items.filter(
+    (i) => i.createdBy?._id === myUserId && i.type === 'lost'
+  );
+
+  const myFoundItems = items.filter(
+    (i) => i.createdBy?._id === myUserId && i.type === 'found'
+  );
 
   // Calculate dashboard statistics using backend claims
   const pendingReceivedCount = receivedClaims.filter(
@@ -104,17 +119,21 @@ const handleClaimStatusUpdate = async (id, status, note = '') => {
       {/* Welcome Banner */}
       <div className="dash-welcome-card card">
         <div className="welcome-text-col">
-          <h2 className="welcome-name">Hello, {currentUser?.name}! 👋</h2>
+          <h2 className="welcome-name">
+            Hello, {currentUser?.name}! 👋
+          </h2>
           <p className="welcome-sub">
             Track your lost items, review incoming verification answers on found items, and coordinate safe handovers.
           </p>
         </div>
+
         <div className="welcome-cta-group">
           <Link to="/report/lost">
             <Button variant="danger" size="md" icon={<PlusIcon size={14} />}>
               Report Lost Item
             </Button>
           </Link>
+
           <Link to="/report/found">
             <Button variant="primary" size="md" icon={<PlusIcon size={14} />}>
               Report Found Item
@@ -133,6 +152,7 @@ const handleClaimStatusUpdate = async (id, status, note = '') => {
           variant="danger"
           onClick={() => navigate('/dashboard/lost-items')}
         />
+
         <StatCard
           title="My Found Items"
           value={myFoundItems.length}
@@ -141,6 +161,7 @@ const handleClaimStatusUpdate = async (id, status, note = '') => {
           variant="primary"
           onClick={() => navigate('/dashboard/found-items')}
         />
+
         <StatCard
           title="Pending Claims"
           value={pendingReceivedCount}
@@ -149,6 +170,7 @@ const handleClaimStatusUpdate = async (id, status, note = '') => {
           variant="warning"
           onClick={() => navigate('/dashboard/received-claims')}
         />
+
         <StatCard
           title="Completed Returns"
           value={completedReturnsCount}
@@ -163,12 +185,18 @@ const handleClaimStatusUpdate = async (id, status, note = '') => {
       <div className="dash-section-block">
         <div className="dash-section-header">
           <div>
-            <h3 className="dash-section-heading">Received Claims Awaiting Review</h3>
+            <h3 className="dash-section-heading">
+              Received Claims Awaiting Review
+            </h3>
             <p className="dash-section-sub">
               Claimants have submitted verification details for items you found.
             </p>
           </div>
-          <Link to="/dashboard/received-claims" className="dash-view-all-link">
+
+          <Link
+            to="/dashboard/received-claims"
+            className="dash-view-all-link"
+          >
             View All ({receivedClaims.length}) →
           </Link>
         </div>
@@ -184,8 +212,18 @@ const handleClaimStatusUpdate = async (id, status, note = '') => {
         ) : (
           <div className="dash-cards-list">
             {receivedClaims.slice(0, 2).map((claim) => {
-              const item = items.find(i => i._id === (claim.itemId?._id || claim.itemId));
+              const item = items.find(
+                (i) => i._id === (claim.itemId?._id || claim.itemId)
+              );
+
               const claimant = claim.claimantId;
+
+              const conversation = conversations.find(
+                (conversation) =>
+                  String(conversation.claimId?._id || conversation.claimId) ===
+                  String(claim._id)
+              );
+
               return (
                 <ClaimCard
                   key={claim._id}
@@ -193,9 +231,16 @@ const handleClaimStatusUpdate = async (id, status, note = '') => {
                   item={item}
                   claimant={claimant}
                   isFinderView={true}
-                  onAccept={(id) => handleClaimStatusUpdate(id, 'accepted')}
-                  onReject={(id, note) => handleClaimStatusUpdate(id, 'rejected', note)}
-                  onComplete={(id) => handleClaimStatusUpdate(id, 'completed')}
+                  conversationId={conversation?._id}
+                  onAccept={(id) =>
+                    handleClaimStatusUpdate(id, 'accepted')
+                  }
+                  onReject={(id, note) =>
+                    handleClaimStatusUpdate(id, 'rejected', note)
+                  }
+                  onComplete={(id) =>
+                    handleClaimStatusUpdate(id, 'completed')
+                  }
                 />
               );
             })}
@@ -207,15 +252,23 @@ const handleClaimStatusUpdate = async (id, status, note = '') => {
       <div className="dash-section-block">
         <div className="dash-section-header">
           <div>
-            <h3 className="dash-section-heading">My Active Item Posts</h3>
-            <p className="dash-section-sub">Recent lost or found postings created under your profile.</p>
+            <h3 className="dash-section-heading">
+              My Active Item Posts
+            </h3>
+            <p className="dash-section-sub">
+              Recent lost or found postings created under your profile.
+            </p>
           </div>
-          <Link to="/dashboard/lost-items" className="dash-view-all-link">
+
+          <Link
+            to="/dashboard/lost-items"
+            className="dash-view-all-link"
+          >
             Manage All Posts →
           </Link>
         </div>
 
-                {isLoadingItems ? (
+        {isLoadingItems ? (
           <p>Loading your items...</p>
         ) : itemsError ? (
           <p>{itemsError}</p>
@@ -229,9 +282,11 @@ const handleClaimStatusUpdate = async (id, status, note = '') => {
           />
         ) : (
           <div className="dash-items-grid">
-            {[...myLostItems, ...myFoundItems].slice(0, 3).map((item) => (
-              <ItemCard key={item._id} item={item} />
-            ))}
+            {[...myLostItems, ...myFoundItems]
+              .slice(0, 3)
+              .map((item) => (
+                <ItemCard key={item._id} item={item} />
+              ))}
           </div>
         )}
       </div>
@@ -240,4 +295,3 @@ const handleClaimStatusUpdate = async (id, status, note = '') => {
 };
 
 export default DashboardOverview;
-
